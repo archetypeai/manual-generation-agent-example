@@ -55,11 +55,16 @@ You need Python 3.10+, the official python client, an API key, and `yt-dlp` and
 
 ```sh
 brew install yt-dlp ffmpeg     # or: apt install yt-dlp ffmpeg
+python3 -m venv .venv          # once
+source .venv/bin/activate      # in every new terminal
 pip install -r requirements.txt
 cp .env.example .env           # set ATAI_API_KEY and ATAI_API_ENDPOINT
 
 python3 run_mga_example.py
 ```
+
+Install into a virtual environment: Homebrew's and Debian's Python refuse a
+system-wide `pip install` (`externally-managed-environment`).
 
 It fetches the video, uploads it, makes the agent (a copy of `mga` with the values
 set, its package and a batch deployment), opens a session, prints the session's
