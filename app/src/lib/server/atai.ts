@@ -48,6 +48,7 @@ export class Atai {
 					method,
 					headers: {
 						Authorization: `Bearer ${this.apiKey}`,
+						'X-Atai-Client': 'agent_skills', // the platform attributes these calls to the agent skills' examples
 						...(call.body !== undefined ? { 'Content-Type': 'application/json' } : {})
 					},
 					body: call.body !== undefined ? JSON.stringify(call.body) : undefined,

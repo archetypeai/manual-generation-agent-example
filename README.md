@@ -26,27 +26,36 @@ agent runs in serving, and you edit the steps and download a PDF manual. See
 
 ## Verified on production
 
-Run against `https://platform.u1.archetypeai.app/api` on 2026-11-12:
+Run against `https://platform.u1.archetypeai.app/api` on 2026-12-08, from a fresh
+project and copy:
 
 | | Batch (`run_mga_example.py`) | Serving (`sweep_serve.py`) |
 |---|---|---|
-| steps | 16, over 14–138 s of the 173 s clip | 15, over 14–138 s |
+| steps | 15, over 14–139 s of the 173 s clip | 21, over 14–133 s |
 | reference steps found at IoU ≥ 0.3 | 11/11 | 9/11 |
-| … at IoU ≥ 0.5 | 7/11 | 6/11 |
-| time | 12.4 min for the session | 879 s for the deployment to start, then 27.3 s for the query |
+| … at IoU ≥ 0.5 | 4/11 | 4/11 |
+| time | 10.8 min for the session | 697 s for the deployment to start, then 10.7 s for the query |
 | output | [`reference/mga-output-tire_i2JWkDyg26A-batch.json`](reference/mga-output-tire_i2JWkDyg26A-batch.json) | [`reference/mga-output-tire_i2JWkDyg26A-serving.json`](reference/mga-output-tire_i2JWkDyg26A-serving.json) |
 
-Generation is deterministic: the batch run returned the same manual as earlier
-runs, byte for byte (content md5 `866909a9…`). The clip's first 14 s are an
-intro and its last 35 s are branding, so 14–138 s is the whole procedure.
+Generation is deterministic for a given `mga`: the batch run returned the same manual
+as the agent skill's run that day (content md5 `e80a07c0…`), and the scripts on the
+official client returned the same manuals as the earlier standard-library ones. The
+clip's first 14 s are an intro and its last 35 s are branding, so 14–138 s is the
+whole procedure.
+
+The manual changes when `mga` is republished. On 2026-11-12, before the 2026-12-02
+republication, the batch run gave 16 steps, 7/11 at IoU ≥ 0.5. A copy made then
+keeps working but doesn't freeze the output: packaged again on 2026-12-08 it gave
+17 steps. Re-score after a republication.
 
 ## Quick start
 
-You need Python 3.10+ (every script is standard library only), an API key, and
-`yt-dlp` and `ffmpeg` to fetch the video.
+You need Python 3.10+, the official python client, an API key, and `yt-dlp` and
+`ffmpeg` to fetch the video.
 
 ```sh
 brew install yt-dlp ffmpeg     # or: apt install yt-dlp ffmpeg
+pip install -r requirements.txt
 cp .env.example .env           # set ATAI_API_KEY and ATAI_API_ENDPOINT
 
 python3 run_mga_example.py
@@ -57,11 +66,11 @@ set, its package and a batch deployment), opens a session, prints the session's
 events while it runs, then downloads the manual and prints it:
 
 ```
-[  14.0 -   19.0s] (frames  350- 475)  Stop your car safely on a firm level surface, away from traffic if possible.
+[  14.0 -   19.0s] (frames  350- 475)  Stop the car safely on a firm level surface, away from traffic if possible.
 …
-[ 132.0 -  138.0s] (frames 3300-3450)  Do not exceed 80 kilometres per hour when driving with a compact spare wheel.
+[ 129.0 -  139.0s] (frames 3225-3475)  Do not exceed 80 km/h when driving with a compact spare wheel.
 
-content md5 866909a9315bce0e493db7ab1627749d
+content md5 e80a07c058f96aff3563ff5183dc0525
   matches the reference run exactly (generation is deterministic)
 ```
 
@@ -78,6 +87,10 @@ the clip? Pass `--video <path>`.
 ## How it works
 
 `run_mga_example.py` makes these calls. `--dry-run` prints them without making any.
+The scripts send them with the official python client,
+[`archetypeai`](https://github.com/archetypeai/python-client) (26.12.7.0 or later), tagged
+`agent_skills`; [the app](app/) sends them as plain HTTP, with `Authorization: Bearer <key>`
+and `X-Atai-Client: agent_skills`.
 
 | Step | Call | Notes |
 |---|---|---|
@@ -177,7 +190,8 @@ another, move it aside.
 | `merge_chunks.py` | Stitches chunked serving answers into one manual per clip. Offline. |
 | `evaluate.py` | Scores a manual against the CrossTask annotations. Offline. |
 | `cleanup.py` | Deletes what the scripts made. |
-| `mga_api.py`, `mga_project.py` | The API client and the project, copy, package and deployment bookkeeping. |
+| `mga_api.py`, `mga_project.py` | The platform calls, on the official python client, and the project, copy, package and deployment bookkeeping. |
+| `requirements.txt` | `archetypeai>=26.12.7.0`; `evaluate.py` and `merge_chunks.py` need nothing. |
 | `background.py` | `--background` for `sweep_serve.py`. |
 | `reference/` | The verified batch and serving manuals. |
 | `LICENSE` | Apache License 2.0, for the code. |
