@@ -35,7 +35,8 @@ Limits:
     capped at 2 MiB, so every clip is re-encoded to fit, into data/clips-serving/.
     MGA samples 64 frames at 224 px, so frame size and rate can drop a long way;
     the soundtrack must stay, since whisper's transcript is half the input
-  - each query has a 58 s budget; a 504 is retried
+  - each query has a 58 s budget; a 504 is retried (the client itself sends a
+    query again only on a 429 or 503)
   - a serving session with no query for 30 minutes is closed (the deployment's
     default idle timeout)
   - a fresh agent can answer a chunk differently, even at temperature 0
@@ -84,7 +85,8 @@ CHUNK_PREAMBLE = (
     "indicator each count as their own step, and steps only seconds apart are "
     "expected."
 )
-QUERY_TIMEOUT = 120     # the platform's budget is 58 s; past this the request is lost
+# The platform's budget per query is 58 s; the client gives up on an answer after 130 s
+# (its default timeout), so a hung request is not waited out.
 QUERY_RETRIES = 3
 
 
@@ -202,11 +204,7 @@ def manual_doc(answer: dict, stem: str) -> dict | None:
 
 def new_events(session_id: str, seen: set) -> None:
     """Print the session's events not seen yet. A session has no /logs."""
-    status, body = api.request("GET", f"{api.sessions_url(session_id)}/events?limit=100",
-                               allow_status=True)
-    if status != 200 or not isinstance(body, dict):
-        return
-    for row in reversed(body.get("data") or []):          # newest first
+    for row in reversed(api.events(session_id)):          # newest first
         key = (row.get("created_at"), row.get("message"))
         if key not in seen:
             seen.add(key)
@@ -243,17 +241,19 @@ def ask(session: str, body: dict, deadline: float, seen: set) -> tuple[dict, flo
     while True:
         tries += 1
         t = time.time()
-        code, answer = api.request("POST", f"{api.sessions_url(session)}/query",
-                                   body=body, allow_status=True, retries=0, timeout=QUERY_TIMEOUT)
-        took = time.time() - t
-        if code == 200:
-            return answer, took, tries
+        try:
+            answer = api.agents().sessions.query(session, body)
+            return answer, time.time() - t, tries
+        except api.ERRORS as e:
+            took, code, answer = time.time() - t, api.status_code(e), str(e)
+            if not api.transient(e):
+                code = code or 400
         new_events(session, seen)
-        log(f"    {code or 'no answer'} after {took:.0f} s: {str(answer)[:200]}")
+        log(f"    {code or 'no answer'} after {took:.0f} s: {answer[:200]}")
         if code == 409:
-            raise AgentGone(str(answer))
-        if not (code >= 500 or code == 0) or (tries > QUERY_RETRIES and time.time() > deadline):
-            raise RuntimeError(f"query failed ({code}): {str(answer)[:300]}")
+            raise AgentGone(answer)
+        if not (code is None or code >= 500) or (tries > QUERY_RETRIES and time.time() > deadline):
+            raise RuntimeError(f"query failed ({code}): {answer[:300]}")
         time.sleep(15)
 
 
@@ -414,7 +414,7 @@ def main() -> None:
     t0 = time.time()
     if args.session:
         session = args.session
-        deployment = api.request("GET", api.sessions_url(session)).get("deployment_id")
+        deployment = api.agents().sessions.get(session).get("deployment_id")
     else:
         values = {"max_frames": args.max_frames, "max_new_tokens": args.max_new_tokens, "prompt": args.prompt}
         rec = project.agent(values, "serving", source=args.blueprint)

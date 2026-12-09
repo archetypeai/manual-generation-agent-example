@@ -90,19 +90,16 @@ def setting_key(values: dict, source: str = "mga") -> str:
 
 
 def _project(state: dict) -> str:
+    projects = api.client().projects
+    if "project" in state and not api.alive(projects.get, state["project"]):
+        log(f"project {state.pop('project')} is gone: finding or making another")
     if "project" not in state:
-        found = [p for p in api.list_all(f"{api.api_base()}/projects") if p["name"] == PROJECT]
-        state["project"] = found[0]["id"] if found else api.request(
-            "POST", f"{api.api_base()}/projects",
-            body={"name": PROJECT, "description": "Manual Generation on CrossTask videos"})["id"]
+        found = [p for p in api.list_all(projects.list) if p["name"] == PROJECT]
+        state["project"] = found[0]["id"] if found else projects.create(
+            PROJECT, description="Manual Generation on CrossTask videos")["id"]
         save_state(state)
         log(f"project {state['project']} ({PROJECT})")
     return state["project"]
-
-
-def _alive(url: str) -> dict | None:
-    status, obj = api.request("GET", url, allow_status=True)
-    return obj if status == 200 and isinstance(obj, dict) else None
 
 
 def agent(values: dict, kind: str, source: str = "mga") -> dict:
@@ -111,17 +108,16 @@ def agent(values: dict, kind: str, source: str = "mga") -> dict:
     Reuses whatever state/lifecycle.json holds that still answers, and rebuilds
     only what is gone: a package deleted by cleanup.py, a deployment stopped."""
     key = setting_key(values, source)
+    A = api.agents()
     with locked():
         state = load_state()
         project = _project(state)
         rec = state["settings"].setdefault(key, {"source": source, "values": values})
 
-        if not rec.get("blueprint") or not _alive(f"{api.agents_base()}/blueprints/{rec['blueprint']}"):
-            found = [b for b in api.request(
-                "GET", f"{api.agents_base()}/blueprints?project_id={project}&key={key}")["data"]
-                if b.get("blueprint_key") == key]
+        if not rec.get("blueprint") or not api.alive(A.blueprints.get, rec["blueprint"]):
+            found = api.find_copy(project, key)
             if found:
-                rec["blueprint"] = found[0]["id"]
+                rec["blueprint"] = found["id"]
                 log(f"reusing {key} ({rec['blueprint']})")
             else:
                 bp = api.copy_blueprint(source, project, key, values, name=f"MGA {key}")
@@ -131,11 +127,11 @@ def agent(values: dict, kind: str, source: str = "mga") -> dict:
             rec.pop("package", None)
             save_state(state)
 
-        if rec.get("package") and not _alive(api.packages_url(rec["package"])):
+        if rec.get("package") and not api.alive(A.packages.get, rec["package"]):
             rec.pop("package")                     # deleted by cleanup.py
         api.ready_package(rec, rec["blueprint"], f"MGA {key}", lambda: save_state(state), log)
 
-        dpl = _alive(api.deployments_url(rec[kind])) if rec.get(kind) else None
+        dpl = api.alive(A.deployments.get, rec[kind]) if rec.get(kind) else None
         if not dpl or dpl["status"] not in ("ready", "deploying"):
             dpl = api.deploy(rec["package"], kind)
             rec[kind] = dpl["id"]

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run the Manual Generation Agent on a CrossTask video, end to end.
 
-Stdlib only apart from mga_api.py and mga_project.py next to it: no pip install,
-no virtualenv. Put a .env next to them and run it.
+On the official Archetype AI python client (`pip install -r requirements.txt`), through
+mga_api.py and mga_project.py next to it. Put a .env next to them and run it.
 
     ATAI_API_KEY=<API key>
     ATAI_API_ENDPOINT=https://platform.u1.archetypeai.app/api
@@ -81,9 +81,10 @@ DEFAULT_PROMPT = (
 DEFAULT_MAX_NEW_TOKENS = 16384
 
 # md5 over the parsed manual with keys sorted, not the file bytes, so formatting
-# cannot change it. The 16-step manual the defaults give on prod, committed as
+# cannot change it. The 15-step manual the defaults give on prod since `mga` was
+# republished on 2026-12-02, committed as
 # reference/mga-output-tire_i2JWkDyg26A-batch.json. It changes when `mga` is updated.
-KNOWN_MD5 = "866909a9315bce0e493db7ab1627749d"
+KNOWN_MD5 = "e80a07c058f96aff3563ff5183dc0525"
 # An empty manual, `{"id": ..., "results": []}`.
 EMPTY_MD5 = "1e724b1286bd1771ec6b3856b47d4daa"
 
