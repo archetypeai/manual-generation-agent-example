@@ -90,8 +90,10 @@ def setting_key(values: dict, source: str = "mga") -> str:
 
 
 def _project(state: dict) -> str:
+    projects = api.client().projects
+    if "project" in state and not api.alive(projects.get, state["project"]):
+        log(f"project {state.pop('project')} is gone: finding or making another")
     if "project" not in state:
-        projects = api.client().projects
         found = [p for p in api.list_all(projects.list) if p["name"] == PROJECT]
         state["project"] = found[0]["id"] if found else projects.create(
             PROJECT, description="Manual Generation on CrossTask videos")["id"]
