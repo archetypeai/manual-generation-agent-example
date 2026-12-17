@@ -13,7 +13,9 @@ different rendition differ slightly too.
 
 tire_i2JWkDyg26A-silent is the tire clip with its audio stripped.
 
-Needs yt-dlp (keep it current; an old one gets HTTP 403) and ffmpeg. Stdlib only.
+Needs ffmpeg and yt-dlp 2026.12.12 or later with a JavaScript runtime (deno;
+Homebrew's yt-dlp installs it). Without one YouTube answers 403 or asks to sign in.
+Stdlib only.
 """
 import argparse
 import hashlib
@@ -30,14 +32,15 @@ F720 = "bestvideo[height<=720][ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best"
 VIDEOS = [
     ("data/clips", "tire_i2JWkDyg26A", "i2JWkDyg26A", F480, "5771f46d637314fdad86d6c4c934dbb5"),
     ("data/clips", "french-toast", "aVHhIDjZZk8", "134+140/" + F480, "729ff03b67a0fe29d2f58c82def810fa"),
-    ("data/clips", "make-a-latte", "HYKNx9Fd7I8", F720, "537df49594d8f65118eff6b180dcbb41"),
     # YouTube re-encoded this one's AV1 stream after it was measured: expect an md5 mismatch.
     ("data/clips", "jack-up-a-car", "X2XdxPJnpNE", F720, "a90760bce8a7ba24348bda8dbccfaa79"),
     ("data/clips-more", "rotate-tires", "4Js8FycNYQE", F720, "ea86f8ff5b9065619b7322f28084cbca"),
     ("data/clips-more", "check-engine-oil", "uePUThh2vhk", F720, "0759d749e3714202f989ba2b585b9c1d"),
     ("data/clips-more", "jello-shots", "7DRkU_dBL1k", F720, "3f52d8a7137b3e1d3de9f2467a31b7fc"),
     ("data/clips-more", "pickles", "X2FuVybCHDc", F720, "de8615898d4d1aac0cf6312eea14d066"),
-    ("data/clips-more", "change-a-tire-long", "zlyrv-h97z8", F720, "2f9973b81a31554fac0256876ddd878f"),
+    # F720 now picks VP9, which QuickTime can't play; the measured copy is H.264.
+    ("data/clips-more", "change-a-tire-long", "zlyrv-h97z8",
+     "bestvideo[height<=720][vcodec^=avc1]+bestaudio[ext=m4a]/" + F720, "2f9973b81a31554fac0256876ddd878f"),
     ("data/clips-more", "oil-change-long", "90XGGyrgELs", F720, "306097ccc4193e70e702b943418c52fd"),
     ("data/clips-more", "floating-shelf-long", "aW9TAdTt_5g", F720, "39207706ad30739077c801ce0e7da842"),
 ]
@@ -90,7 +93,8 @@ def main() -> None:
                             "-o", path, f"https://www.youtube.com/watch?v={vid}"])
             # yt-dlp can exit 0 without a merged file; the file is the test.
             if not os.path.exists(path):
-                print(f"  FAILED: no {path} (a 403 is YouTube rate-limiting; update yt-dlp and retry)")
+                print(f"  FAILED: no {path} (on a 403 or a sign-in request: yt-dlp 2026.12.12+ "
+                      "with deno, see the README; then retry, as YouTube also rate-limits)")
                 failed.append(name)
                 continue
         check(path, expected)

@@ -50,11 +50,11 @@ keeps working but doesn't freeze the output: packaged again on 2026-12-08 it gav
 
 ## Quick start
 
-You need Python 3.10+, the official python client, an API key, and `yt-dlp` and
-`ffmpeg` to fetch the video.
+You need Python 3.10+, the official python client, an API key, and `yt-dlp`
+2026.12.12 or later, with a JavaScript runtime, and `ffmpeg` to fetch the video.
 
 ```sh
-brew install yt-dlp ffmpeg     # or: apt install yt-dlp ffmpeg
+brew install yt-dlp ffmpeg     # yt-dlp brings deno, its JavaScript runtime
 python3 -m venv .venv          # once
 source .venv/bin/activate      # in every new terminal
 pip install -r requirements.txt
@@ -70,7 +70,7 @@ system-wide `pip install` (`externally-managed-environment`).
 `--download-only` fetches the one sample video, the tire change, as
 `data/clips/tire_i2JWkDyg26A.mp4` with yt-dlp, and makes no API calls. The video
 isn't in the repo (see [Data attribution](#data-attribution)). The second command
-fetches it too if it's missing. For more videos, see [Serving](#serving).
+fetches it too if it's missing. For more videos, see [Get the videos](#get-the-videos).
 
 The run uploads the video, makes the agent (a copy of `mga` with the values
 set, its package and a batch deployment), opens a session, prints the session's
@@ -94,6 +94,110 @@ python3 evaluate.py data/mga-output.json
 `ffmpeg` is required: the video comes as separate video and audio streams, and
 without ffmpeg yt-dlp downloads both, skips the merge and still exits 0. Already have
 the clip? Pass `--video <path>`.
+
+## Get the videos
+
+```sh
+python3 fetch_videos.py          # all 10 sample videos, once
+python3 fetch_videos.py --list   # each video's source and expected md5
+python3 fetch_videos.py pickles  # only the ones named
+```
+
+It downloads 10 procedure videos from YouTube with yt-dlp, skipping any already
+there, and checks each against the md5 of the copy measured here. YouTube
+re-encodes now and then, so a mismatch is reported but not fatal.
+
+| Folder | Videos |
+|---|---|
+| `data/clips/` | `tire_i2JWkDyg26A` (scored by `evaluate.py`), `french-toast`, `jack-up-a-car`, and `tire_i2JWkDyg26A-silent`, the tire clip without audio |
+| `data/clips-more/` | `check-engine-oil`, `jello-shots`, `pickles`, `rotate-tires`, and three 9–10 minute ones: `change-a-tire-long`, `oil-change-long`, `floating-shelf-long` |
+
+Only the tire clip has reference steps, so only it can be scored; read the other
+manuals yourself.
+
+yt-dlp has to be current and able to run JavaScript: YouTube sends a challenge that
+yt-dlp answers with a JavaScript runtime such as deno. Without one, downloads fail
+with `HTTP Error 403: Forbidden` or "Sign in to confirm you're not a bot". On
+2026-12-17, yt-dlp 2026.08.19 got both on some of the sample videos, and 2026.12.12
+from Homebrew, which installs deno with it, fetched every sample video from scratch. A
+`pip install yt-dlp` 2026.12.12 with no runtime got 403. Off Homebrew, see
+yt-dlp's [EJS page](https://github.com/yt-dlp/yt-dlp/wiki/EJS). Distribution
+packages (`apt install yt-dlp`) are often too old.
+
+## Run in batch
+
+`run_mga_example.py` runs one batch session per video. Each session loads the
+model, so a video takes about 11 minutes. Videos must be under about 5 minutes.
+
+One video:
+
+```sh
+python3 run_mga_example.py --video data/clips/french-toast.mp4 \
+  --output data/mga-output-french-toast.json
+```
+
+Every video in `data/clips/`, one after another (about an hour):
+
+```sh
+for f in data/clips/*.mp4; do
+  python3 run_mga_example.py --video "$f" --output "data/mga-output-$(basename "$f" .mp4).json"
+done
+```
+
+The videos in `data/clips-more/` that batch can take. The three `-long` ones are
+over 5 minutes and fail partway: run them in [serving](#run-in-serving), in chunks.
+
+```sh
+for f in data/clips-more/{check-engine-oil,jello-shots,pickles,rotate-tires}.mp4; do
+  python3 run_mga_example.py --video "$f" --output "data/mga-output-$(basename "$f" .mp4).json"
+done
+```
+
+Every run reuses the same copy, package and deployment, so only the first makes
+them. Print a manual again with `python3 run_mga_example.py --show <output>`.
+
+## Run in serving
+
+`sweep_serve.py` starts a serving deployment, which loads the model once (about 15
+minutes), then answers each video in seconds. It reads videos from `--dir`
+(default `data/clips/`) and writes one manual per video to `eval_serving/`.
+
+One video:
+
+```sh
+python3 sweep_serve.py --clips tire_i2JWkDyg26A
+python3 evaluate.py eval_serving/mga-output-tire_i2JWkDyg26A.json
+```
+
+Every video in `data/clips/`:
+
+```sh
+python3 sweep_serve.py --all
+```
+
+Every video in `data/clips-more/`, in 90 s chunks, since the `-long` ones are too
+big to send whole. The chunk answers go to `eval_serving_c90o15/`, and
+`merge_chunks.py` stitches them into one manual per video:
+
+```sh
+python3 sweep_serve.py --all --dir data/clips-more --chunk 90 --overlap 15
+python3 merge_chunks.py eval_serving_c90o15
+```
+
+Each command starts its own deployment and deletes it at the end; Ctrl-C and
+`kill` do the same. To pay for the model load once, add `--keep` to a run and pass
+the session it prints to the next with `--session ses_…`; leave `--keep` off the
+last, or run `python3 cleanup.py --yes` after. `--dry-run` re-encodes the videos
+and prints the plan without calling the platform.
+
+- **The video goes inline, and a request is capped at 2 MiB**, so each video is
+  re-encoded to fit (frames are resized to 224 px for the model anyway). A long
+  video squeezed into one request loses detail, hence the chunks.
+- **Chunks overlap** so a step at a boundary is seen whole; `merge_chunks.py`
+  drops the duplicates.
+- **A session with no query for 30 minutes is closed.**
+- Queries go to `POST /agents/sessions/{id}/query`, on the same setting's package
+  deployed as `serving`.
 
 ## How it works
 
@@ -141,37 +245,6 @@ One JSON document per run:
 
 - `step` is 0-based. Frame indices are the source video's.
 - The steps tile the timeline with no gaps, so a spoken caution becomes its own step.
-
-## Serving
-
-A batch session loads the model for every video. A serving deployment loads it
-once, then answers a query per video in seconds:
-
-```sh
-python3 fetch_videos.py                             # the 11 sample videos, once
-python3 sweep_serve.py --clips tire_i2JWkDyg26A     # videos in data/clips/
-python3 evaluate.py eval_serving/mga-output-tire_i2JWkDyg26A.json
-```
-
-`fetch_videos.py` downloads 11 procedure videos from YouTube with yt-dlp: four short
-ones into `data/clips/` and seven into `data/clips-more/`, three of them
-(`-long`) 9–10 minutes, for chunking. It also makes `tire_i2JWkDyg26A-silent`, the
-tire clip without audio. `--list` shows each video's source and expected md5, and
-names (`python3 fetch_videos.py pickles`) fetch only those. Only the tire clip has
-reference steps, so only it can be scored; `sweep_serve.py --all --dir data/clips-more`
-runs the rest.
-
-It deploys the same setting's package as `serving`, opens one session, waits for it
-to be `running` (about 15 minutes), then sends each video to
-`POST /agents/sessions/{id}/query`. At the end it cancels and deletes the session and
-stops and deletes the deployment, which holds a GPU worker; Ctrl-C and `kill` do the
-same. `--keep` leaves both up for `--session ses_…`.
-
-- **The video goes inline, and a request is capped at 2 MiB**, so each clip is
-  re-encoded to fit (frames are resized to 224 px for the model anyway).
-- **Longer videos go in chunks:** `--chunk 90 --overlap 15` sends 90 s pieces, and
-  `python3 merge_chunks.py eval_serving` stitches them into one manual per clip.
-- A session with no query for 30 minutes is closed.
 
 ## Things to know
 
