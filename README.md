@@ -60,13 +60,19 @@ source .venv/bin/activate      # in every new terminal
 pip install -r requirements.txt
 cp .env.example .env           # set ATAI_API_KEY and ATAI_API_ENDPOINT
 
+python3 run_mga_example.py --download-only   # fetch the video into data/clips/
 python3 run_mga_example.py
 ```
 
 Install into a virtual environment: Homebrew's and Debian's Python refuse a
 system-wide `pip install` (`externally-managed-environment`).
 
-It fetches the video, uploads it, makes the agent (a copy of `mga` with the values
+`--download-only` fetches the one sample video, the tire change, as
+`data/clips/tire_i2JWkDyg26A.mp4` with yt-dlp, and makes no API calls. The video
+isn't in the repo (see [Data attribution](#data-attribution)). The second command
+fetches it too if it's missing. For more videos, see [Serving](#serving).
+
+The run uploads the video, makes the agent (a copy of `mga` with the values
 set, its package and a batch deployment), opens a session, prints the session's
 events while it runs, then downloads the manual and prints it:
 
@@ -142,9 +148,18 @@ A batch session loads the model for every video. A serving deployment loads it
 once, then answers a query per video in seconds:
 
 ```sh
+python3 fetch_videos.py                             # the 11 sample videos, once
 python3 sweep_serve.py --clips tire_i2JWkDyg26A     # videos in data/clips/
 python3 evaluate.py eval_serving/mga-output-tire_i2JWkDyg26A.json
 ```
+
+`fetch_videos.py` downloads 11 procedure videos from YouTube with yt-dlp: four short
+ones into `data/clips/` and seven into `data/clips-more/`, three of them
+(`-long`) 9–10 minutes, for chunking. It also makes `tire_i2JWkDyg26A-silent`, the
+tire clip without audio. `--list` shows each video's source and expected md5, and
+names (`python3 fetch_videos.py pickles`) fetch only those. Only the tire clip has
+reference steps, so only it can be scored; `sweep_serve.py --all --dir data/clips-more`
+runs the rest.
 
 It deploys the same setting's package as `serving`, opens one session, waits for it
 to be `running` (about 15 minutes), then sends each video to
@@ -195,6 +210,7 @@ another, move it aside.
 | `merge_chunks.py` | Stitches chunked serving answers into one manual per clip. Offline. |
 | `evaluate.py` | Scores a manual against the CrossTask annotations. Offline. |
 | `cleanup.py` | Deletes what the scripts made. |
+| `fetch_videos.py` | Downloads the sample videos into `data/`. Standard library only. |
 | `mga_api.py`, `mga_project.py` | The platform calls, on the official python client, and the project, copy, package and deployment bookkeeping. |
 | `requirements.txt` | `archetypeai>=26.12.7.0`; `evaluate.py` and `merge_chunks.py` need nothing. |
 | `background.py` | `--background` for `sweep_serve.py`. |
@@ -218,6 +234,7 @@ Annotations and step lists come from **CrossTask**:
 The CrossTask repository is BSD-3-Clause. The videos are not distributed by the
 authors and are copyrighted by their uploaders; this repo commits neither the videos
 nor the annotation dump, only the code that fetches the video and the 11 reference
-intervals `evaluate.py` scores against. To score other CrossTask videos, point
+intervals `evaluate.py` scores against. The other sample videos `fetch_videos.py`
+downloads are also copyrighted by their uploaders and aren't included. To score other CrossTask videos, point
 `evaluate.py --annotations` at a
 [CrossTask release](https://www.di.ens.fr/~dzhukov/crosstask/crosstask_release.zip).
